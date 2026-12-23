@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0 — unreleased
+## 1.8.0 — 2026-12-23
 
 - Fix: *Close idle Claude sessions* missed every session started since Claude Desktop opened. Only a resumed session has its id on the command line; on the PC this was found on, 2 of 3 open sessions were invisible. They are now found through Claude's own record of the process.
 - A Claude Code session that another app runs is never closed as idle: that app may not start it again.
