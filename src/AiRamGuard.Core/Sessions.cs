@@ -11,13 +11,14 @@ public sealed record IdleSession(string Id, IReadOnlyList<ProcessInfo> Processes
 
 /// <summary>
 /// Claude runs each session as its own Claude Code process and keeps it, with every MCP server, long after you stopped using it:
-/// the desktop app as "claude.exe ... --input-format stream-json --resume=&lt;id&gt;", 'claude --bg' as "claude.exe --resume &lt;id&gt;"
-/// under a "--bg-pty-host" process of the daemon. Closing the process is safe: the conversation is read back from its transcript
+/// the desktop app as "claude.exe ... --input-format stream-json --resume=&lt;id&gt;" (a session started since the app opened has no id there,
+/// only in Claude's own record of the process), 'claude --bg' as "claude.exe --resume &lt;id&gt;" under a "--bg-pty-host" process of the daemon. Closing the process is safe: the conversation is read back from its transcript
 /// when you write in the session again (desktop) or run 'claude attach' (background; the daemon lists it as stopped).
 /// </summary>
 public static class Sessions
 {
     static readonly Regex DesktopSession = new(@"--input-format[= ]stream-json\b.*--resume[= ]""?([0-9a-f]{8}-[0-9a-f-]{27})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly Regex StreamJson = new(@"--input-format[= ]stream-json\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     // --resume can also be the transcript's path; a new session has --session-id.
     static readonly Regex BackgroundSession = new(@"--(?:resume|session-id)[= ]""?(?:[^""\s]*[\\/])?([0-9a-f]{8}-[0-9a-f-]{27})", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -31,7 +32,11 @@ public static class Sessions
 
     /// <summary>What Claude Code says about one of its own session processes.</summary>
     /// <param name="Id">The session it runs now: /clear gives a process a new one, and the command line keeps the old.</param>
-    public sealed record State(string Id, bool Busy);
+    /// <param name="Entrypoint">Who started it: "claude-desktop", or another app that runs Claude Code inside itself. Null in older versions.</param>
+    public sealed record State(string Id, bool Busy, string? Entrypoint = null)
+    {
+        public bool Desktop => string.Equals(Entrypoint, "claude-desktop", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <param name="lastWrite">When the session last wrote anything, or null when it has no transcript.</param>
     /// <param name="registered">Claude's own record of the process, or null when it keeps none.</param>
@@ -45,11 +50,16 @@ public static class Sessions
             if (!string.Equals(p.Name, "claude.exe", StringComparison.OrdinalIgnoreCase)) continue;
             var host = byPid.TryGetValue(p.ParentPid, out var parent) && parent.Created <= p.Created && parent.Created != DateTime.MinValue
                 && string.Equals(parent.Name, "claude.exe", StringComparison.OrdinalIgnoreCase) && parent.CommandLine.Contains("--bg-pty-host", StringComparison.OrdinalIgnoreCase) ? parent : null;
-            if ((host is null ? DesktopSession : BackgroundSession).Match(p.CommandLine) is not { Success: true } m) continue;
+            var m = (host is null ? DesktopSession : BackgroundSession).Match(p.CommandLine);
+            if (!m.Success && (host is not null || !StreamJson.IsMatch(p.CommandLine))) continue;
             if (p.Created == DateTime.MinValue) continue; // unknown start: TryKill couldn't check it is still the same process
             if (now - p.Created < min) continue; // also spares the disk: no transcript lookup for a young session
             var state = registered?.Invoke(p);
             if (state is { Busy: true }) continue; // working without writing: a long build, a job in the background
+            // No id on the command line: only Claude's own word that this is a desktop session will do.
+            if (!m.Success && state is not { Desktop: true }) continue;
+            // Another app's session (an editor or agent app running Claude Code): that app may not start it again.
+            if (host is null && state is { Entrypoint: not null, Desktop: false }) continue;
             var id = state?.Id ?? m.Groups[1].Value;
             if (lastWrite(id) is not { } w) continue; // no transcript where we look (another config dir): we can't tell it is idle
             // A process started after the last write is a session just reopened: count from its start.
@@ -116,7 +126,7 @@ public static class Sessions
             var r = doc.RootElement;
             if (!long.TryParse(r.GetProperty("procStart").GetString(), out var start) || Math.Abs((DateTime.FromFileTime(start) - p.Created).TotalSeconds) > 2) return null;
             return r.GetProperty("sessionId").GetString() is { Length: > 0 } id
-                ? new State(id, r.TryGetProperty("status", out var s) && s.GetString() == "busy") : null;
+                ? new State(id, r.TryGetProperty("status", out var s) && s.GetString() == "busy", r.TryGetProperty("entrypoint", out var e) ? e.GetString() : null) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException or ArgumentOutOfRangeException) { return null; }
     }

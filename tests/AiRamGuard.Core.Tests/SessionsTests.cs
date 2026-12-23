@@ -80,4 +80,33 @@ public class SessionsTests
         Assert.Equal([20], With(p => p.Pid == 10 ? new(Old, Busy: true) : null).Select(s => s.Processes[0].Pid)); // 10 runs a long build
         Assert.Equal([20], With(p => p.Pid == 10 ? new(Fresh, Busy: false) : null).Select(s => s.Processes[0].Pid)); // 10 was /clear-ed: it writes to Fresh now
     }
+
+    [Fact]
+    public void A_session_without_an_id_on_its_command_line_is_found_through_Claudes_own_record()
+    {
+        var p = new ProcessInfo(10, 1, "claude.exe", "claude.exe --output-format stream-json --verbose --input-format stream-json --model=x", 100 << 20, Now.AddHours(-25));
+        IReadOnlyList<IdleSession> With(Sessions.State? state, double wroteHoursAgo = 13) =>
+            Sessions.FindIdle(new Snapshot([p, Child(11, 10, 25)], 0, 0), TimeSpan.FromHours(2), id => id == Old ? Now.AddHours(-wroteHoursAgo) : null, Now, _ => state);
+
+        var idle = Assert.Single(With(new(Old, Busy: false, "claude-desktop")));
+        Assert.Equal(Old, idle.Id);
+        Assert.Equal([10, 11], idle.Processes.Select(x => x.Pid));
+
+        Assert.Empty(With(new(Old, Busy: true, "claude-desktop")));
+        Assert.Empty(With(new(Old, Busy: false, "claude-desktop"), wroteHoursAgo: 0.5));
+        Assert.Empty(With(new(Old, Busy: false))); // nobody says it is the desktop app's
+        Assert.Empty(With(null));
+    }
+
+    [Fact]
+    public void A_session_another_app_runs_is_never_closed()
+    {
+        var writes = Now.AddHours(-13);
+        IReadOnlyList<IdleSession> With(string? entrypoint) =>
+            Sessions.FindIdle(new Snapshot([Session(10, Old, 25)], 0, 0), TimeSpan.FromHours(2), _ => writes, Now, _ => new(Old, Busy: false, entrypoint));
+
+        Assert.Empty(With("sdk-ts"));
+        Assert.Single(With("claude-desktop"));
+        Assert.Single(With(null)); // an older Claude Code doesn't say
+    }
 }

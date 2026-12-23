@@ -62,7 +62,7 @@ Before closing, and before trimming, the process's start time is compared with t
 
 ## Trimming
 
-When free RAM is below the limit (default 6 GB, 10 GB in game mode), every process owned by an AI app, **except the app in front**, gets `EmptyWorkingSet`. Windows moves its idle pages to the standby list and pagefile. The process keeps running; pages it touches again come back, so a busy agent doesn't lose anything except a few ms.
+When free RAM is below the limit (by default 3/16 of your RAM and 5/16 in game mode, at most 6 and 10 GB: 3 and 5 GB on a 16 GB PC), every process owned by an AI app, **except the app in front**, gets `EmptyWorkingSet`. Windows moves its idle pages to the standby list and pagefile. The process keeps running; pages it touches again come back, so a busy agent doesn't lose anything except a few ms.
 
 "The app in front" is the AI app that owns the foreground window, or, for CLI agents, whose terminal is the foreground window (Windows Terminal is an ancestor of Claude Code running in it). Explorer doesn't count, since it starts nearly everything.
 

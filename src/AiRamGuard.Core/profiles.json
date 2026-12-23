@@ -45,6 +45,12 @@
       "helperPatterns": []
     },
     {
+      "id": "t3code",
+      "name": "T3 Code",
+      "processNames": ["T3 Code", "T3 Code (Beta)", "T3 Code (Alpha)", "T3 Code (Nightly)"],
+      "helperPatterns": []
+    },
+    {
       "id": "vscode",
       "name": "VS Code (Copilot / agents)",
       "processNames": ["Code", "Code - Insiders"],

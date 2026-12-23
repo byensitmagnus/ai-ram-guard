@@ -52,6 +52,28 @@ public class PolicyTests
         Assert.Empty(Policy.Decide(R(8_000), s, 0, fullscreenGame: true).Trim);
     }
 
+    [Theory]
+    [InlineData(7.8, 1, 2)]
+    [InlineData(15.9, 3, 5)]
+    [InlineData(31.8, 6, 10)] // what the limits were before they followed the RAM
+    [InlineData(127.8, 6, 10)]
+    [InlineData(0, 6, 10)] // unknown
+    public void The_automatic_limits_follow_the_RAM(double totalGB, int normalGB, int gameGB)
+    {
+        var total = (long)(totalGB * 1024) * MB;
+        Assert.Equal(normalGB * 1024, new GuardSettings().LimitMB(game: false, total));
+        Assert.Equal(gameGB * 1024, new GuardSettings().LimitMB(game: true, total));
+        Assert.Equal(8192, new GuardSettings { MinFreeMB = 8192 }.LimitMB(game: false, total)); // your own choice wins
+    }
+
+    [Fact]
+    public void A_16_GB_PC_with_4_GB_free_is_left_alone_until_a_game_starts()
+    {
+        var r = new Report(new Snapshot([C], 16_280 * MB, 4_000 * MB), [new AgentUsage(Codex, [C], [])], []);
+        Assert.Empty(Policy.Decide(r, new GuardSettings(), 0, fullscreenGame: false).Trim);
+        Assert.Single(Policy.Decide(r, new GuardSettings(), 0, fullscreenGame: true).Trim);
+    }
+
     [Fact]
     public void An_app_over_its_cap_is_trimmed_even_with_free_RAM()
     {

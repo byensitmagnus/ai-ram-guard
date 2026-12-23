@@ -282,7 +282,7 @@ sealed class OverviewPage : Page
             _ring.Set(snap.TotalRamBytes, r.AiBytes, snap.FreeRamBytes);
             _headline.Text = $"AI apps use {Theme.Size(r.AiBytes)}";
             _sub.Text = $"{(double)r.AiBytes / snap.TotalRamBytes:P0} of your {Theme.Size(snap.TotalRamBytes)}. Windows, games and everything else use {Theme.Size(Math.Max(0, used - r.AiBytes))}.";
-            var lowMB = s.GameActive && s.Settings.Guard.GameMode ? s.Settings.Guard.GameModeMinFreeMB : s.Settings.Guard.MinFreeMB;
+            var lowMB = s.Settings.Guard.LimitMB(s.GameActive && s.Settings.Guard.GameMode, snap.TotalRamBytes);
             _free.Set(Theme.Size(snap.FreeRamBytes), $"free · it steps in below {lowMB / 1024} GB", snap.FreeRamBytes >> 20 < lowMB ? t.Warn : t.Good);
             var saves = Advisor.TotalSavings(s.Advice);
             if (s.Advice.Count == 0) _save.Set("All clear", "no duplicates, no leftovers", t.Good);
@@ -813,11 +813,13 @@ sealed class SettingsPage : Page
             Toggle("Notifications", "Tell me when more than 1 GB was freed.", () => s.Settings.Notify, v => s.Settings.Notify = v),
             Toggle("Start with Windows", "Runs quietly in the notification area.", () => Autostart.Enabled, v => Autostart.Enabled = v));
 
+        var ram = Guard.Memory().Total;
+        string Limit(int v, bool game) => v == 0 ? $"Auto · {GuardSettings.AutoLimitMB(game, ram) / 1024} GB" : $"{v} GB";
         var limits = Section("Limits",
-            Row("Free RAM below", "Start freeing AI memory under this much free RAM.",
-                new Stepper { Min = 1, Max = 64, Value = g.MinFreeMB / 1024, Format = v => $"{v} GB" }, v => g.MinFreeMB = v * 1024),
+            Row("Free RAM below", "Start freeing AI memory under this much free RAM. Auto follows how much RAM your PC has.",
+                new Stepper { Min = 0, Max = 64, Value = g.MinFreeMB / 1024, Format = v => Limit(v, game: false) }, v => g.MinFreeMB = v * 1024),
             Row("Game mode: free RAM below", "Stricter limit while you play.",
-                new Stepper { Min = 1, Max = 64, Value = g.GameModeMinFreeMB / 1024, Format = v => $"{v} GB" }, v => g.GameModeMinFreeMB = v * 1024),
+                new Stepper { Min = 0, Max = 64, Value = g.GameModeMinFreeMB / 1024, Format = v => Limit(v, game: true) }, v => g.GameModeMinFreeMB = v * 1024),
             Row("Close idle Claude sessions after", "Closes a session and its MCP servers when nobody wrote in it for this long. Claude starts it again when you do (a background session with 'claude attach'); its Remote Control switches off.",
                 new Stepper { Min = 0, Max = 48, Value = g.CloseIdleSessionHours, Format = v => v == 0 ? "Never" : $"{v} h" }, v => g.CloseIdleSessionHours = v),
             Row("Check every", "How often to scan. Each scan takes a fraction of a second.",

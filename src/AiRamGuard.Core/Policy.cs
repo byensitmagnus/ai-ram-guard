@@ -2,10 +2,10 @@ namespace AiRamGuard.Core;
 
 public sealed class GuardSettings
 {
-    /// <summary>Trim AI apps when free RAM drops below this.</summary>
-    public int MinFreeMB { get; set; } = 6144;
-    /// <summary>Stricter limit while a fullscreen game (or any non-AI fullscreen app) is in front.</summary>
-    public int GameModeMinFreeMB { get; set; } = 10240;
+    /// <summary>Trim AI apps when free RAM drops below this. 0 = automatic, see <see cref="LimitMB"/>.</summary>
+    public int MinFreeMB { get; set; }
+    /// <summary>Stricter limit while a fullscreen game (or any non-AI fullscreen app) is in front. 0 = automatic.</summary>
+    public int GameModeMinFreeMB { get; set; }
     public bool GameMode { get; set; } = true;
     public bool KillOrphans { get; set; } = true;
     public bool Trim { get; set; } = true;
@@ -18,6 +18,21 @@ public sealed class GuardSettings
     public int CloseIdleSessionHours { get; set; }
     /// <summary>Guard does nothing until this time (manual "Free RAM now" still works).</summary>
     public DateTime? PausedUntil { get; set; }
+
+    /// <summary>The limit in force: the user's own, or the automatic one for this PC.</summary>
+    public int LimitMB(bool game, long totalRamBytes) =>
+        (game ? GameModeMinFreeMB : MinFreeMB) is > 0 and var own ? own : AutoLimitMB(game, totalRamBytes);
+
+    /// <summary>
+    /// 6 GB (10 GB in a game) fits a 32 GB PC. On 16 GB that much is almost never free, so the guard would trim round after round
+    /// and the pages would come straight back. So 3/16 of the RAM (5/16 in a game), whole GB, and never more than on 32 GB.
+    /// </summary>
+    public static int AutoLimitMB(bool game, long totalRamBytes)
+    {
+        var most = game ? 10 : 6;
+        if (totalRamBytes <= 0) return most * 1024; // size unknown
+        return Math.Clamp((int)Math.Round(totalRamBytes / (double)(1L << 30) * (game ? 5 : 3) / 16), 1, most) * 1024;
+    }
 }
 
 public sealed record Plan(IReadOnlyList<ProcessInfo> Kill, IReadOnlyList<ProcessInfo> Trim, string Reason)
@@ -41,7 +56,7 @@ public static class Policy
             return Plan.Nothing($"paused until {until:HH:mm}");
 
         var kill = s.KillOrphans ? report.Orphans : [];
-        var limitMB = s.GameMode && fullscreenGame ? s.GameModeMinFreeMB : s.MinFreeMB;
+        var limitMB = s.LimitMB(s.GameMode && fullscreenGame, report.Snapshot.TotalRamBytes);
         var freeMB = report.Snapshot.FreeRamBytes / (1024 * 1024);
         var underPressure = force || freeMB < limitMB;
 

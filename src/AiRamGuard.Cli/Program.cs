@@ -108,7 +108,7 @@ switch (cmd)
         return 0;
 
     case "watch":
-        Console.WriteLine($"Guarding every {settings.IntervalSeconds}s, min free {settings.MinFreeMB / 1024.0:0.#} GB. Ctrl+C to stop.");
+        Console.WriteLine($"Guarding every {settings.IntervalSeconds}s, min free {settings.LimitMB(game: false, Guard.Memory().Total) / 1024.0:0.#} GB. Ctrl+C to stop.");
         while (true)
         {
             var w = Guard.Run(settings, profiles);

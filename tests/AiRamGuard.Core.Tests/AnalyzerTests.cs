@@ -42,6 +42,14 @@ public class AnalyzerTests
     }
 
     [Fact]
+    public void T3_Code_and_its_server_are_one_app_and_Claude_inside_it_stays_Claude()
+    {
+        var r = Analyze(P(1, 0, "T3 Code (Beta).exe", minute: 0), P(2, 1, "T3 Code (Beta).exe"), P(3, 2, "cloudflared.exe"), P(4, 2, "claude.exe"));
+        Assert.Equal([1, 2, 3], r.Agents.Single(a => a.Profile.Id == "t3code").Processes.Select(p => p.Pid));
+        Assert.Equal([4], r.Agents.Single(a => a.Profile.Id == "claude").Processes.Select(p => p.Pid));
+    }
+
+    [Fact]
     public void Helpers_whose_agent_died_are_orphans()
     {
         var r = AfterExit([P(1, 0, "claude.exe", minute: 0), P(2, 1, "cmd.exe", Wrapper), P(3, 2, "node.exe", Npx), P(4, 3, "node.exe", Server)], gone: 1);

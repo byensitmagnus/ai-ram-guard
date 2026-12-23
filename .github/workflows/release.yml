@@ -4,7 +4,7 @@ on:
     inputs:
       version:
         description: Version to build without publishing
-        default: '1.7.0'
+        default: '1.8.0'
         required: true
   push:
     tags: ['v*']

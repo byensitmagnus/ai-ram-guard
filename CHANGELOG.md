@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0 — unreleased
+
+- Fix: *Close idle Claude sessions* missed every session started since Claude Desktop opened. Only a resumed session has its id on the command line; on the PC this was found on, 2 of 3 open sessions were invisible. They are now found through Claude's own record of the process.
+- A Claude Code session that another app runs is never closed as idle: that app may not start it again.
+- The free-RAM limits follow your PC. 6 GB (10 GB in game mode) fits 32 GB of RAM, but on 16 GB that much is almost never free, so AI apps were trimmed round after round. The default is now **Auto**: 3 and 5 GB on 16 GB, unchanged from 32 GB up. Limits you already saved are kept; set one below 1 GB in *Settings → Limits* to get Auto.
+- New app: T3 Code.
+
 ## 1.7.0 — 2026-11-22
 
 - New fix: **Share one copy.** A stateless MCP server that every Claude Code session starts on its own now runs once, over HTTP, for all of them. You keep the tool, and the sessions stay apart: every request stands alone. AI RAM Guard starts the copy on `127.0.0.1` with a new token, checks that it answers several requests, refuses requests without the token and listens on this PC only, and only then points the entries in `~/.claude.json` at it (with a backup). **Stop sharing** puts them back as they were. The app starts a copy again after a reboot or a crash. On the PC this was built on, 52 copies of the mail server (2.8 GB) became two (about 220 MB).

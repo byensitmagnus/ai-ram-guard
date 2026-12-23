@@ -132,7 +132,7 @@ Every command and the JSON shape: [docs/cli.md](docs/cli.md).
 
 ## Supported AI apps
 
-Claude Desktop and Claude Code · OpenAI Codex and ChatGPT desktop · Cursor · Windsurf · VS Code (Copilot and agent extensions) · Gemini CLI · Grok · LM Studio · Ollama, plus any MCP server they start.
+Claude Desktop and Claude Code · OpenAI Codex and ChatGPT desktop · Cursor · Windsurf · T3 Code · VS Code (Copilot and agent extensions) · Gemini CLI · Grok · LM Studio · Ollama, plus any MCP server they start.
 
 Is your tool missing? It is a few lines of JSON: [Adding an agent](docs/adding-an-agent.md).
 
