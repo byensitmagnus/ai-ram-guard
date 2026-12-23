@@ -103,8 +103,14 @@ switch (cmd)
     }
 
     case "clean":
-        var r = Guard.Run(settings, profiles, force: true, dryRun: Has("--dry-run"));
-        Console.WriteLine($"{(Has("--dry-run") ? "[dry-run] " : "")}Closed {r.Killed} leftover processes, trimmed {r.Trimmed} AI processes, freed {r.FreedBytes / 1048576:N0} MB. Free RAM {Guard.Gb(r.FreeBeforeBytes)} -> {Guard.Gb(r.FreeAfterBytes)} GB");
+        var dry = Has("--dry-run");
+        var r = Guard.Execute(Guard.Inspect(settings, profiles, force: true), dry, force: true);
+        Console.WriteLine($"{(dry ? "[dry-run] " : "")}Closed {r.Killed} leftover processes, trimmed {r.Trimmed} AI processes, moved out {r.FreedBytes / 1048576:N0} MB.");
+        if (dry || !r.Acted) return 0;
+        Console.WriteLine($"Pages in use come back. Measuring what stays free in {Guard.Settle.TotalSeconds:0} seconds...");
+        Thread.Sleep(Guard.Settle);
+        r = Guard.Finish(r);
+        Console.WriteLine($"Free RAM {Guard.Gb(r.FreeBeforeBytes)} -> {Guard.Gb(r.FreeAfterBytes)} GB");
         return 0;
 
     case "watch":
@@ -113,7 +119,7 @@ switch (cmd)
         {
             var w = Guard.Run(settings, profiles);
             Shares.KeepRunning(Fixer.Applied(KnownConfigs.Read()));
-            if (w.Killed + w.Trimmed > 0) Console.WriteLine($"{DateTime.Now:HH:mm} {w.Reason}: closed {w.Killed}, trimmed {w.Trimmed}, freed {w.FreedBytes / 1048576:N0} MB, free {Guard.Gb(w.FreeAfterBytes)} GB");
+            if (w.Acted) Console.WriteLine($"{DateTime.Now:HH:mm} {w.Reason}: closed {w.Killed}, trimmed {w.Trimmed}, free {Guard.Gb(w.FreeBeforeBytes)} -> {Guard.Gb(w.FreeAfterBytes)} GB");
             Thread.Sleep(TimeSpan.FromSeconds(settings.IntervalSeconds));
         }
 
@@ -155,13 +161,18 @@ static void Print(Report r)
     var s = r.Snapshot;
     Console.WriteLine($"RAM: {Guard.Gb(s.FreeRamBytes)} GB free of {Guard.Gb(s.TotalRamBytes)} GB. AI apps use {Guard.Gb(r.AiBytes)} GB.");
     // "held" is RAM plus pagefile: what closing gives back. A trimmed app looks small in RAM and is not.
-    if (s.CommitLimitBytes > 0) Console.WriteLine($"Reserved (RAM + pagefile): {Guard.Gb(s.CommitBytes)} of {Guard.Gb(s.CommitLimitBytes)} GB. AI apps hold {Guard.Gb(r.Agents.Sum(a => a.HeldBytes))} GB.");
+    if (s.CommitLimitBytes > 0) Console.WriteLine($"Reserved (RAM + pagefile): {Guard.Gb(s.CommitBytes)} of {Guard.Gb(s.CommitLimitBytes)} GB{(s.CommitMaxBytes > s.CommitLimitBytes ? $", and the pagefile can grow it to {Guard.Gb(s.CommitMaxBytes)} GB" : "")}. AI apps hold {Guard.Gb(r.Agents.Sum(a => a.HeldBytes))} GB.");
     Console.WriteLine();
     foreach (var a in r.Agents)
     {
         Console.WriteLine($"{a.Profile.Name,-32} {a.Processes.Count,4} proc  {a.Bytes / 1048576,7:N0} MB  {a.HeldBytes / 1048576,7:N0} MB held  {a.Connections,4} conn");
         foreach (var h in a.Helpers.Where(h => h.Count > 1 || h.HeldBytes > 100 * 1048576))
             Console.WriteLine($"  {(h.Count > 1 ? $"{h.Count}x" : "  "),4} {h.Key,-44} {h.Bytes / 1048576,7:N0} MB  {h.HeldBytes / 1048576,7:N0} MB held{(h.Count > 2 ? "  <- duplicate MCP servers" : "")}");
+    }
+    if (Others.Top(r, 5) is { Count: > 0 } others)
+    {
+        Console.WriteLine("\nLargest other programs, and what closing each gives back (airg never closes them)");
+        foreach (var o in others) Console.WriteLine($"  {o.Name,-44} {o.Processes,4} proc  {o.Bytes / 1048576,7:N0} MB");
     }
     if (r.Orphans.Count > 0)
     {
@@ -179,6 +190,7 @@ static object ToJson(Report r) => new
     aiMB = r.AiBytes / 1048576,
     commitMB = r.Snapshot.CommitBytes / 1048576,
     commitLimitMB = r.Snapshot.CommitLimitBytes / 1048576,
+    commitMaxMB = r.Snapshot.CommitMaxBytes / 1048576,
     agents = r.Agents.Select(a => new
     {
         id = a.Profile.Id,
@@ -189,5 +201,6 @@ static object ToJson(Report r) => new
         connections = a.Connections,
         helpers = a.Helpers.Select(h => new { key = h.Key, count = h.Count, mb = h.Bytes / 1048576, heldMB = h.HeldBytes / 1048576 }),
     }),
+    others = Others.Top(r, 5).Select(o => new { name = o.Name, processes = o.Processes, heldMB = o.Bytes / 1048576 }),
     orphans = r.Orphans.Select(o => new { pid = o.Pid, name = o.Name, key = Analyzer.HelperKey(o.CommandLine), mb = o.WorkingSetBytes / 1048576 }),
 };

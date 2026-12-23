@@ -322,7 +322,7 @@ sealed class AppList : Painted
             var y = i * RowHeight;
             if (i > 0) using (var sep = new Pen(T.Border)) g.DrawLine(sep, 0, y, Width, y);
 
-            var icon = IconFor(a);
+            var icon = IconFor(a.MainExecutable);
             var iconRect = new Rectangle(0, y + 18, 32, 32);
             if (icon is not null) g.DrawImage(icon, iconRect);
             else
@@ -368,15 +368,48 @@ sealed class AppList : Painted
         }
     }
 
-    static Bitmap? IconFor(AgentUsage a)
+    internal static Bitmap? IconFor(string path)
     {
-        var path = a.MainExecutable;
         if (path.Length == 0) return null;
         if (Icons.TryGetValue(path, out var cached)) return cached;
         Bitmap? bmp = null;
         try { using var ico = Icon.ExtractAssociatedIcon(path); bmp = ico?.ToBitmap(); }
         catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException) { }
         return Icons[path] = bmp;
+    }
+}
+
+/// <summary>The largest programs that aren't AI apps: icon, name and what closing each gives back. Nothing to click, the guard leaves them alone.</summary>
+sealed class ProgramList : Painted
+{
+    const int RowHeight = 48, HintHeight = 26;
+    IReadOnlyList<ProgramUsage> _programs = [];
+
+    public void Set(IReadOnlyList<ProgramUsage> programs)
+    {
+        _programs = programs;
+        Height = HintHeight + programs.Count * RowHeight;
+        AccessibleName = string.Join(", ", programs.Select(p => $"{p.Name} {Theme.Size(p.Bytes)}"));
+        Invalidate();
+    }
+
+    protected override void Draw(Graphics g)
+    {
+        DrawText(g, "What closing each gives back, RAM and pagefile. AI RAM Guard never touches these.", T.Small, T.Muted, new RectangleF(0, 0, Width, 18));
+        for (var i = 0; i < _programs.Count; i++)
+        {
+            var p = _programs[i];
+            var y = HintHeight + i * RowHeight;
+            using (var sep = new Pen(T.Border)) g.DrawLine(sep, 0, y, Width, y);
+            var iconRect = new Rectangle(4, y + 12, 24, 24);
+            if (AppList.IconFor(p.ExecutablePath) is { } icon) g.DrawImage(icon, iconRect);
+            var right = Width - 96;
+            var name = TextWidth(p.Name, T.Bold);
+            DrawText(g, p.Name, T.Bold, T.Text, new RectangleF(46, y, right - 46, RowHeight));
+            if (p.Processes > 1 && 46 + name + 120 < right)
+                DrawText(g, $"{p.Processes} processes", T.Small, T.Muted, new RectangleF(46 + name + 12, y + 1, 110, RowHeight));
+            DrawText(g, Theme.Size(p.Bytes), T.Bold, T.Text, new RectangleF(right, y, 96, RowHeight), StringAlignment.Far);
+        }
     }
 }
 
@@ -589,7 +622,7 @@ sealed class StatTile : Painted
 
 /// <summary>One entry on the Activity page, already in plain words.</summary>
 /// <param name="Group">Back-to-back entries of one group ("trim", "priority") show as one row: Rounds counts them, Since is the oldest.</param>
-sealed record ActivityEntry(DateTime Time, string Glyph, Color Color, string Title, string Detail, long Freed = 0, string? Group = null, int Rounds = 1, DateTime Since = default);
+sealed record ActivityEntry(DateTime Time, string Glyph, Color Color, string Title, string Detail, string? Group = null, int Rounds = 1, DateTime Since = default, string FreeBefore = "", string FreeAfter = "");
 
 /// <summary>The guard's log as a readable timeline: grouped by day, an icon per kind, newest first.</summary>
 sealed class ActivityList : Painted

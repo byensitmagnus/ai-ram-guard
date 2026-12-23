@@ -2,14 +2,14 @@
 
 | Command | What it does |
 |---|---|
-| `airg scan` | RAM and internet connections per AI app, its helpers/MCP servers (duplicates flagged) and orphans |
+| `airg scan` | RAM and internet connections per AI app, its helpers/MCP servers (duplicates flagged), orphans, and the five largest other programs |
 | `airg scan --json` | Same data as JSON (MB values) for scripts and dashboards |
 | `airg advise` | Permanent fixes: duplicated MCP servers, npx wrappers, the config file that loads them, and what each saves |
 | `airg advise --json` | Same as JSON: `kind`, `title`, `detail`, `savingsMB`, `configPath`, `canFix`, `canShare` (the app's *Fixes* page can do it in one click) |
 | `airg share` | Run each duplicated server that can be shared once, over HTTP, for all Claude Code sessions (see [how it works](how-it-works.md#shared-servers)) |
 | `airg share <name>` | Only that config entry, e.g. `airg share byens-mail` |
 | `airg unshare <name>` / `--all` | Back to one copy per session, the entries as they were |
-| `airg clean` | Close orphans and trim AI apps now, regardless of the limit |
+| `airg clean` | Close orphans and trim AI apps now, regardless of the limit. Then waits 30 seconds and shows how much RAM stayed free |
 | `airg clean --dry-run` | Only show what `clean` would do |
 | `airg clean --close-idle 3` | Also close Claude sessions (desktop and `claude --bg`) nobody wrote in for 3 hours, with their MCP servers. The conversation is kept: Claude starts a desktop session again when you write in it, a background one with `claude attach` |
 | `airg watch` | Guard every 2 minutes (headless version of the app) |

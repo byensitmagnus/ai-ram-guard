@@ -56,7 +56,8 @@ public static class SnapshotReader
         var mem = new Native.MEMORYSTATUSEX();
         Native.GlobalMemoryStatusEx(mem);
         // "PageFile" in this struct is the commit limit (RAM + pagefile), not the pagefile.
-        return new Snapshot(list, (long)mem.ullTotalPhys, (long)mem.ullAvailPhys, (long)(mem.ullTotalPageFile - mem.ullAvailPageFile), (long)mem.ullTotalPageFile);
+        return new Snapshot(list, (long)mem.ullTotalPhys, (long)mem.ullAvailPhys, (long)(mem.ullTotalPageFile - mem.ullAvailPageFile), (long)mem.ullTotalPageFile,
+            PageFile.MaxCommitBytes((long)mem.ullTotalPhys, (long)mem.ullTotalPageFile));
     }
 }
 
@@ -84,8 +85,14 @@ public static class Desktop
     }
 }
 
-/// <param name="FreedBytes">What this round itself freed: closed processes plus the working set trimmed away. Not the system-wide change in free RAM, which other apps move too.</param>
-public sealed record CleanResult(int Killed, int Trimmed, long FreeBeforeBytes, long FreeAfterBytes, string Reason, long FreedBytes = 0);
+/// <param name="FreeAfterBytes">Free RAM right after the round, and after <see cref="Guard.Finish"/> what was left of it once pages in use had come back.</param>
+/// <param name="FreedBytes">What this round itself moved out: closed processes plus the working set trimmed away. Much of a trim comes straight back, so it is not what you gained.</param>
+public sealed record CleanResult(int Killed, int Trimmed, long FreeBeforeBytes, long FreeAfterBytes, string Reason, long FreedBytes = 0)
+{
+    public bool Acted => Killed + Trimmed > 0;
+    /// <summary>The change in free RAM. Other programs move it too, so it can be negative.</summary>
+    public long GainBytes => FreeAfterBytes - FreeBeforeBytes;
+}
 
 /// <summary>Runs one guard round: read, decide, act, log.</summary>
 public static class Guard
@@ -113,8 +120,31 @@ public static class Guard
         return (report, plan);
     }
 
-    public static CleanResult Run(GuardSettings s, ProfileSet profiles, bool force = false, bool dryRun = false) =>
-        Execute(Inspect(s, profiles, force), dryRun, force);
+    /// <summary>
+    /// How long after a round free RAM is measured. It peaks a couple of seconds after a trim, then the pages in use come back:
+    /// on a 16 GB PC 2.1 GB free became 2.7 after 2 seconds and was 2.1 again after 30.
+    /// </summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromSeconds(30);
+
+    /// <summary>One round for the command line: waits for the result to settle.</summary>
+    public static CleanResult Run(GuardSettings s, ProfileSet profiles, bool force = false)
+    {
+        var r = Execute(Inspect(s, profiles, force), force: force);
+        if (!r.Acted) return r;
+        Thread.Sleep(Settle);
+        return Finish(r);
+    }
+
+    /// <summary>Measures what a round really gave and logs it. Call it <see cref="Settle"/> after <see cref="Execute"/>.</summary>
+    public static CleanResult Finish(CleanResult r)
+    {
+        r = r with { FreeAfterBytes = FreeRamBytes() };
+        LogRound(r, dryRun: false);
+        return r;
+    }
+
+    static void LogRound(CleanResult r, bool dryRun) =>
+        Log.Write($"{(dryRun ? "[dry-run] " : "")}{r.Reason}: closed {r.Killed} orphans, trimmed {r.Trimmed} AI processes, moved out {r.FreedBytes >> 20} MB, free {Gb(r.FreeBeforeBytes)} -> {Gb(r.FreeAfterBytes)} GB");
 
     static readonly Dictionary<string, (DateTime At, long WorkingSet)> Trimmed = [];
     static readonly TimeSpan TrimCooldown = TimeSpan.FromMinutes(15);
@@ -126,7 +156,7 @@ public static class Guard
     static bool CoolingDown(ProcessInfo p, DateTime now) =>
         Trimmed.TryGetValue($"{p.Pid}:{p.Created.Ticks}", out var t) && now - t.At < TrimCooldown && p.WorkingSetBytes < t.WorkingSet * 5 / 4;
 
-    /// <summary>Carries out a plan. Returns what really happened, not what was planned.</summary>
+    /// <summary>Carries out a plan. Returns what really happened, not what was planned. The round is logged by <see cref="Finish"/>, a dry run here.</summary>
     /// <param name="force">Manual "Free RAM now": ignores the trim cooldown.</param>
     /// <param name="prioritize">Apply <see cref="Plan.Lower"/>. Only for a long-running guard: it has to be there to restore the priority later.</param>
     public static CleanResult Execute((Report Report, Plan Plan) inspected, bool dryRun = false, bool force = false, bool prioritize = false)
@@ -158,8 +188,7 @@ public static class Guard
 
         var freeAfter = dryRun ? report.Snapshot.FreeRamBytes : FreeRamBytes();
         var result = new CleanResult(killed, trimmed, report.Snapshot.FreeRamBytes, freeAfter, plan.Reason, freed);
-        if (killed + trimmed > 0)
-            Log.Write($"{(dryRun ? "[dry-run] " : "")}{plan.Reason}: closed {killed} orphans, trimmed {trimmed} AI processes, freed {freed >> 20} MB, free {Gb(result.FreeBeforeBytes)} -> {Gb(freeAfter)} GB");
+        if (dryRun && result.Acted) LogRound(result, dryRun: true);
         return result;
     }
 

@@ -22,12 +22,14 @@ public sealed record ProcessInfo(
 /// <summary>A point-in-time view of the machine.</summary>
 /// <param name="CommitBytes">Memory Windows has promised to programs, RAM and pagefile together. 0 when unknown.</param>
 /// <param name="CommitLimitBytes">All it can promise. At the limit programs crash or won't start, however much RAM is free.</param>
+/// <param name="CommitMaxBytes">What the limit can grow to with the pagefile at its largest, see <see cref="PageFile"/>. 0 when unknown.</param>
 public sealed record Snapshot(
     IReadOnlyList<ProcessInfo> Processes,
     long TotalRamBytes,
     long FreeRamBytes,
     long CommitBytes = 0,
-    long CommitLimitBytes = 0);
+    long CommitLimitBytes = 0,
+    long CommitMaxBytes = 0);
 
 /// <summary>Several copies of the same helper (usually an MCP server).</summary>
 public sealed record HelperGroup(string Key, IReadOnlyList<ProcessInfo> Processes)

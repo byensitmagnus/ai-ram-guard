@@ -184,6 +184,14 @@ public class AdvisorTests
     }
 
     [Fact]
+    public void Near_todays_limit_there_is_no_warning_while_the_pagefile_can_grow()
+    {
+        IReadOnlyList<Advice> At(long commitMB) => Advisor.Advise(new(new Snapshot([], 16_000 * MB, 2_000 * MB, commitMB * MB, 18_000 * MB, 64_000 * MB), [], []), []);
+        Assert.DoesNotContain(At(17_500), a => a.Kind == AdviceKind.Commit);
+        Assert.Contains("6.0 GB left", Assert.Single(At(57_856), a => a.Kind == AdviceKind.Commit).Title);
+    }
+
+    [Fact]
     public void Idle_sessions_are_a_fix_the_app_can_do_and_the_total_never_exceeds_what_AI_apps_hold()
     {
         var procs = Enumerable.Range(10, 4).Select(i => P(i, Server, 100)).ToList();

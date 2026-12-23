@@ -66,7 +66,11 @@ When free RAM is below the limit (by default 3/16 of your RAM and 5/16 in game m
 
 "The app in front" is the AI app that owns the foreground window, or, for CLI agents, whose terminal is the foreground window (Windows Terminal is an ancestor of Claude Code running in it). Explorer doesn't count, since it starts nearly everything.
 
-Trimming lowers the number in Task Manager's "Memory" column right away and gives the RAM to whatever needs it, such as your game.
+Trimming lowers the number in Task Manager's "Memory" column right away and gives the RAM to whatever needs it, such as your game. Pages that are in use come back within seconds, so the app measures free RAM 30 seconds after a round and shows that ("Free RAM 1.0 → 1.7 GB"), not how much it moved out.
+
+## The memory limit
+
+Windows' commit limit is RAM plus the pagefile at today's size, but a system-managed pagefile grows when 90 % of that is handed out: up to three times the RAM or 4 GB, whichever is larger, at most an eighth of the drive, if there is room ([Microsoft](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file)). The warning is measured against that size, or against your own maximum if you set a fixed pagefile.
 
 ## Game mode
 

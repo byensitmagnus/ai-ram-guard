@@ -20,6 +20,8 @@ sealed class AppState
     public DateTime LastRun { get; set; }
     public bool GameActive { get; set; }
     public bool Busy { get; set; }
+    /// <summary>A round just ran; what it gave is measured when the pages in use have come back.</summary>
+    public bool Measuring { get; set; }
 
     public event Action? Changed;
     public void Notify() => Changed?.Invoke();

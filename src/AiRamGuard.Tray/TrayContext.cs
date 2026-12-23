@@ -15,6 +15,7 @@ sealed class TrayContext : ApplicationContext
     DateTime _lastToast = DateTime.MinValue, _lastLimitToast = DateTime.MinValue;
     MainForm? _form;
     int _samplesSinceSave;
+    CleanResult? _unmeasured; // the last round, until Guard.Settle has passed
 
     public TrayContext(bool showWindow)
     {
@@ -81,6 +82,7 @@ sealed class TrayContext : ApplicationContext
     {
         if (_state.Busy) return;
         _state.Busy = true;
+        Measure(); // the round before, if this one comes so soon: its result is about to change
         _state.Notify();
         var s = _state.Settings;
         _guardTimer.Interval = Math.Max(30, s.Guard.IntervalSeconds) * 1000;
@@ -106,16 +108,17 @@ sealed class TrayContext : ApplicationContext
             _state.Last = result;
             _state.LastRun = DateTime.Now;
             _state.GameActive = game;
-            if (!dryRun && result.Killed + result.Trimmed > 0)
+            if (!dryRun && result.Acted)
             {
                 _state.Stats.Record(result);
                 _state.Stats.Save(Paths.StatsFile);
+                MeasureLater(result, force);
             }
+            else if (force) _icon.ShowBalloonTip(3000, "AI RAM Guard", "Nothing to free: no leftovers, and no AI app in the background.", ToolTipIcon.Info);
             if (_state.History.Samples.Count == 0) Sample();
-            Toast(result, force, dryRun);
             if (_state.Limit is { } limit && s.Notify && !force && DateTime.Now - _lastLimitToast > TimeSpan.FromHours(4))
             {
-                _lastLimitToast = DateTime.Now; // after the round's own toast: this one matters more
+                _lastLimitToast = DateTime.Now;
                 _icon.ShowBalloonTip(5000, "AI RAM Guard", $"{limit.Title}. Fixes shows what to close.", ToolTipIcon.Warning);
             }
         }
@@ -132,15 +135,34 @@ sealed class TrayContext : ApplicationContext
         }
     }
 
-    void Toast(CleanResult r, bool force, bool dryRun)
+    /// <summary>Pages in use come back within seconds of a trim, so what a round gave is measured, logged and told half a minute later.</summary>
+    async void MeasureLater(CleanResult r, bool force)
     {
-        var freed = r.FreedBytes;
+        _unmeasured = r;
+        _state.Measuring = true;
+        await Task.Delay(Guard.Settle);
+        if (!ReferenceEquals(_unmeasured, r)) return; // a new round or the exit measured it already
+        if (Measure() is { } done) Toast(done, force);
+        _state.Notify();
+    }
+
+    CleanResult? Measure()
+    {
+        if (_unmeasured is not { } r) return null;
+        _unmeasured = null;
+        _state.Measuring = false;
+        return Guard.Finish(r);
+    }
+
+    void Toast(CleanResult r, bool force)
+    {
+        var change = $"Free RAM {Theme.Size(r.FreeBeforeBytes)} → {Theme.Size(r.FreeAfterBytes)}";
         if (force)
-            _icon.ShowBalloonTip(3000, "AI RAM Guard", $"Freed {Theme.Size(Math.Max(0, freed))}. Closed {r.Killed} leftovers, freed memory in {r.Trimmed} AI processes.", ToolTipIcon.Info);
-        else if (_state.Settings.Notify && !dryRun && freed > 1L << 30 && DateTime.Now - _lastToast > TimeSpan.FromMinutes(30))
+            _icon.ShowBalloonTip(3000, "AI RAM Guard", $"{change}. Closed {r.Killed} leftovers, moved idle memory out of {r.Trimmed} AI processes.", ToolTipIcon.Info);
+        else if (_state.Settings.Notify && r.GainBytes > 1L << 30 && DateTime.Now - _lastToast > TimeSpan.FromMinutes(30))
         {
             _lastToast = DateTime.Now;
-            _icon.ShowBalloonTip(3000, "AI RAM Guard", $"Freed {Theme.Size(freed)} from AI apps ({r.Reason}).", ToolTipIcon.Info);
+            _icon.ShowBalloonTip(3000, "AI RAM Guard", $"{change} ({r.Reason}).", ToolTipIcon.Info);
         }
     }
 
@@ -223,6 +245,7 @@ sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        Measure(); // or the last round would be missing from the log
         _state.History.Save(Paths.HistoryFile);
         UnhookWinEvent(_foregroundHook);
         Guard.RestorePriorities(); // nobody would put them back after we are gone

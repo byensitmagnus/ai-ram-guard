@@ -30,10 +30,12 @@ public static class Advisor
         var byPid = snap.Processes.GroupBy(p => p.Pid).ToDictionary(g => g.Key, g => g.First());
 
         // Savings are what closing gives back (RAM + pagefile), not the working set: the guard's own trimming shrinks that to almost nothing.
-        if (snap.CommitLimitBytes > 0 && snap.CommitBytes >= snap.CommitLimitBytes * CommitWarn)
+        // Against the limit with the pagefile at its largest: today's limit moves up by itself, so near it nothing is wrong yet.
+        var commitLimit = Math.Max(snap.CommitLimitBytes, snap.CommitMaxBytes);
+        if (snap.CommitLimitBytes > 0 && snap.CommitBytes >= commitLimit * CommitWarn)
             list.Add(new Advice(AdviceKind.Commit,
-                $"Windows is close to its memory limit: {Gb(snap.CommitLimitBytes - snap.CommitBytes)} GB left",
-                $"Programs have reserved {Gb(snap.CommitBytes)} of the {Gb(snap.CommitLimitBytes)} GB Windows can hand out right now (RAM plus pagefile). When it can't grow the pagefile further, apps crash or won't start, even with free RAM. "
+                $"Windows is close to its memory limit: {Gb(commitLimit - snap.CommitBytes)} GB left",
+                $"Programs have reserved {Gb(snap.CommitBytes)} of the {Gb(commitLimit)} GB Windows can hand out{(snap.CommitMaxBytes > 0 ? ", RAM plus the pagefile at its largest" : " right now (RAM plus pagefile)")}. At the limit, apps crash or won't start, even with free RAM. "
                 + $"Freeing RAM doesn't lower it, closing does. AI apps hold {Gb(r.Agents.Sum(a => a.HeldBytes) + r.Orphans.Sum(o => o.HeldBytes))} GB of it.", 0));
 
         if (idle is { Count: > 0 })

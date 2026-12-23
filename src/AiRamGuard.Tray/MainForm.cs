@@ -213,7 +213,8 @@ sealed class OverviewPage : Page
     readonly FlatButton _clean = new("Free RAM now", primary: true, glyph: "\uE945"), _fixes = new("See fixes", glyph: "\uE90F"), _pause = new("Pause 1 h", glyph: "\uE769");
     readonly HistoryChart _chart = new();
     readonly AppList _apps = new();
-    readonly Card _hero = NewCard(256), _list = NewCard(120), _hist = NewCard(300);
+    readonly ProgramList _others = new();
+    readonly Card _hero = NewCard(256), _list = NewCard(120), _rest = NewCard(120), _hist = NewCard(300);
     readonly ToolTip _tips = new();
 
     public OverviewPage(AppState s, Action<string> navigate) : base("Overview", "How much RAM your AI tools use right now.")
@@ -237,6 +238,13 @@ sealed class OverviewPage : Page
         _list.Controls.AddRange([_listTitle, _apps]);
         _list.Resize += (_, _) => { _apps.Width = _list.Width - 2 * Pad; _listTitle.Width = _apps.Width; };
 
+        var restTitle = CardTitle("Largest other programs");
+        _others.BackColor = t.Surface;
+        _others.Location = new Point(Pad, Pad + 32);
+        _rest.Visible = false; // until a scan found some
+        _rest.Controls.AddRange([restTitle, _others]);
+        _rest.Resize += (_, _) => { _others.Width = _rest.Width - 2 * Pad; restTitle.Width = _others.Width; };
+
         _chart.BackColor = t.Surface;
         _chart.Location = new Point(Pad - 4, Pad - 6);
         _hist.Controls.Add(_chart);
@@ -245,7 +253,7 @@ sealed class OverviewPage : Page
         _tips.SetToolTip(_clean, "Close leftovers and free idle AI memory now, whatever the limit. Also in the tray menu.");
         _tips.SetToolTip(_pause, "Stop automatic rounds for an hour. \"Free RAM now\" still works.");
         _tips.SetToolTip(_ring, "Brand colour: AI apps. Grey: everything else in use. Empty: free RAM.");
-        Stack.Controls.AddRange([_hero, _list, _hist]);
+        Stack.Controls.AddRange([_hero, _list, _rest, _hist]);
     }
 
     protected override void Layout2()
@@ -269,6 +277,7 @@ sealed class OverviewPage : Page
         _pause.Glyph = s.Paused ? "\uE768" : "\uE769";
         _clean.Text = s.Busy ? "Working…" : "Free RAM now";
         _status.Text = $"● {s.StatusText}" + (s.LastRun == default ? "" : $"  ·  checked {s.LastRun:HH:mm}  ·  every {s.Settings.Guard.IntervalSeconds / 60.0:0.#} min")
+            + (s.Measuring ? "  ·  measuring what the round gave" : "")
             + (s.Limit is null ? "" : "  ·  Windows is close to its memory limit");
         _status.ForeColor = s.Paused || s.Limit is not null ? t.Warn : t.Good;
         _chart.Set(s.History.Samples);
@@ -291,6 +300,10 @@ sealed class OverviewPage : Page
             _listTitle.Text = $"AI apps  ·  {r.Agents.Sum(a => a.Processes.Count)} processes";
             _apps.Set(r.Agents, s.Settings.Guard.AgentCapsMB, snap.TotalRamBytes);
             _list.Height = Pad + 40 + _apps.Height + Pad - 8;
+            var others = Others.Top(r, 5);
+            _others.Set(others);
+            _rest.Height = Pad + 32 + _others.Height + Pad - 12;
+            _rest.Visible = others.Count > 0;
         }
         Layout2();
     }
@@ -556,7 +569,7 @@ sealed class ActivityPage : Page
         _card.Height = _list.Height + Pad;
     }
 
-    /// <summary>Back-to-back trims are one story ("Freed 41 GB in 12 rounds"), not twelve rows; so are priority changes.</summary>
+    /// <summary>Back-to-back trims are one story ("Free RAM 2.1 → 4.0 GB in 12 rounds"), not twelve rows; so are priority changes.</summary>
     internal static IEnumerable<ActivityEntry> Group(IEnumerable<ActivityEntry> newestFirst)
     {
         ActivityEntry? run = null;
@@ -564,7 +577,7 @@ sealed class ActivityPage : Page
         {
             if (run is { Group: not null } && e.Group == run.Group && e.Time.Date == run.Time.Date)
             {
-                run = run with { Rounds = run.Rounds + 1, Freed = run.Freed + e.Freed, Since = e.Time };
+                run = run with { Rounds = run.Rounds + 1, FreeBefore = e.FreeBefore, Since = e.Time };
                 continue;
             }
             if (run is not null) yield return Finish(run);
@@ -573,12 +586,12 @@ sealed class ActivityPage : Page
         if (run is not null) yield return Finish(run);
 
         static ActivityEntry Finish(ActivityEntry r) => r.Rounds < 2 ? r : r.Group == "trim"
-            ? r with { Title = $"Freed {Theme.Size(r.Freed)} in {r.Rounds} rounds", Detail = $"{r.Since:HH:mm}–{r.Time:HH:mm} · idle AI memory freed while RAM was low" }
+            ? r with { Title = $"Free RAM {r.FreeBefore} → {r.FreeAfter} GB in {r.Rounds} rounds", Detail = $"{r.Since:HH:mm}–{r.Time:HH:mm} · idle AI memory moved out while RAM was low" }
             : r with { Title = $"CPU priority changed {r.Rounds} times", Detail = $"{r.Since:HH:mm}–{r.Time:HH:mm} · lowered while a game was in front, back to normal after" };
     }
 
     static readonly System.Text.RegularExpressions.Regex Round = new(
-        @"^(?<dry>\[dry-run\] )?(?<reason>.+): closed (?<k>\d+) orphans, trimmed (?<t>\d+) AI processes(?:, freed (?<f>\d+) MB)?, free (?<a>[\d.]+) -> (?<b>[\d.]+) GB$");
+        @"^(?<dry>\[dry-run\] )?(?<reason>.+): closed (?<k>\d+) orphans, trimmed (?<t>\d+) AI processes(?:, (?:freed|moved out) (?<f>\d+) MB)?, free (?<a>[\d.]+) -> (?<b>[\d.]+) GB$");
     static readonly System.Text.RegularExpressions.Regex Orphan = new(@"^(?<verb>closed|could not close|would close) orphan (?<name>\S+) (?<pid>\d+) (?<mb>\d+) MB (?<key>.+)$");
     static readonly System.Text.RegularExpressions.Regex Switched = new(@"^turned (?<how>off|on) (?<name>\S+) (?:again )?in (?<where>.+)$");
     static readonly System.Text.RegularExpressions.Regex Priority = new(@"^(?<how>game in front: lowered|restored) CPU priority of (?<n>\d+) AI processes$");
@@ -593,17 +606,18 @@ sealed class ActivityPage : Page
         var t = Theme.Current;
         if (Round.Match(msg) is { Success: true } m)
         {
-            var mb = m.Groups["f"].Success ? long.Parse(m.Groups["f"].Value) : 0;
-            var freed = m.Groups["f"].Success ? $"Freed {Theme.Size(mb << 20)}" : "Freed memory";
+            // The change in free RAM leads. What was moved out is larger, and much of it comes straight back.
+            var (before, after) = (m.Groups["a"].Value, m.Groups["b"].Value);
             var parts = new List<string>();
-            if (m.Groups["t"].Value != "0") parts.Add($"{m.Groups["t"].Value} AI processes trimmed");
+            if (m.Groups["t"].Value != "0") parts.Add(m.Groups["f"].Success && m.Groups["k"].Value == "0"
+                ? $"{Theme.Size(long.Parse(m.Groups["f"].Value) << 20)} moved out of {m.Groups["t"].Value} AI processes" : $"{m.Groups["t"].Value} AI processes trimmed");
             if (m.Groups["k"].Value != "0") parts.Add($"{m.Groups["k"].Value} leftovers closed");
             parts.Add(m.Groups["reason"].Value);
             return m.Groups["dry"].Success
                 ? new(time, "\uE945", t.Muted, "Would have freed memory (guard is off)", string.Join(" · ", parts))
                 // Only plain trims group: a round that closed leftovers is worth its own row.
-                : new(time, "\uE945", Theme.Brand, freed, string.Join(" · ", parts) + $" · free {m.Groups["a"].Value} → {m.Groups["b"].Value} GB",
-                    mb << 20, m.Groups["k"].Value == "0" ? "trim" : null);
+                : new(time, "\uE945", Theme.Brand, $"Free RAM {before} → {after} GB", string.Join(" · ", parts),
+                    m.Groups["k"].Value == "0" ? "trim" : null, FreeBefore: before, FreeAfter: after);
         }
         if (Orphan.Match(msg) is { Success: true } o)
         {
@@ -810,7 +824,7 @@ sealed class SettingsPage : Page
             Toggle("Free memory from AI apps", "Moves idle AI memory to the pagefile when RAM runs low. Apps keep running.", () => g.Trim, v => g.Trim = v),
             Toggle("Game mode", "Use the stricter limit while a fullscreen game is in front.", () => g.GameMode, v => g.GameMode = v),
             Toggle("Lower priority in the background", "Windows frees memory from AI apps you are not using first. In game mode they also get less CPU.", () => g.LowerPriority, v => g.LowerPriority = v),
-            Toggle("Notifications", "Tell me when more than 1 GB was freed.", () => s.Settings.Notify, v => s.Settings.Notify = v),
+            Toggle("Notifications", "Tell me when a round gave more than 1 GB of free RAM.", () => s.Settings.Notify, v => s.Settings.Notify = v),
             Toggle("Start with Windows", "Runs quietly in the notification area.", () => Autostart.Enabled, v => Autostart.Enabled = v));
 
         var ram = Guard.Memory().Total;

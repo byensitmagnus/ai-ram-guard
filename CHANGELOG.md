@@ -5,6 +5,9 @@
 - Fix: *Close idle Claude sessions* missed every session started since Claude Desktop opened. Only a resumed session has its id on the command line; on the PC this was found on, 2 of 3 open sessions were invisible. They are now found through Claude's own record of the process.
 - A Claude Code session that another app runs is never closed as idle: that app may not start it again.
 - The free-RAM limits follow your PC. 6 GB (10 GB in game mode) fits 32 GB of RAM, but on 16 GB that much is almost never free, so AI apps were trimmed round after round. The default is now **Auto**: 3 and 5 GB on 16 GB, unchanged from 32 GB up. Limits you already saved are kept; set one below 1 GB in *Settings → Limits* to get Auto.
+- The memory-limit warning counts the pagefile at its largest. It was measured against today's limit, which Windows raises by itself: a 16 GB PC with 330 GB of free disk was told "2.7 GB left", and minutes later the limit had grown by 3 GB.
+- Rounds show what they gave: "Free RAM 1.0 → 1.7 GB", measured 30 seconds later, when the pages in use have come back. It used to say "Freed 4.1 GB", which is what was moved out. The Activity page, the notifications, the log and `airg clean` (which now waits those 30 seconds) all use it.
+- Overview and `airg scan` list the five largest other programs and what closing each gives back. AI RAM Guard never trims or closes them. `--json` has `others` and `commitMaxMB`.
 - New app: T3 Code.
 
 ## 1.7.0 — 2026-11-22

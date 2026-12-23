@@ -12,12 +12,15 @@ public class ActivityTests
     public void Back_to_back_trims_are_one_row_but_a_round_that_closed_leftovers_stays_apart()
     {
         var rows = Read(
-            "2026-10-25 14:55:00 low RAM: closed 0 orphans, trimmed 40 AI processes, freed 2048 MB, free 5.0 -> 7.0 GB",
-            "2026-10-25 14:45:00 low RAM: closed 0 orphans, trimmed 40 AI processes, freed 1024 MB, free 5.0 -> 6.0 GB",
+            "2026-10-25 14:55:00 low RAM: closed 0 orphans, trimmed 40 AI processes, moved out 2048 MB, free 5.0 -> 7.0 GB",
+            "2026-10-25 14:45:00 low RAM: closed 0 orphans, trimmed 40 AI processes, freed 1024 MB, free 4.8 -> 6.0 GB", // as 1.7.0 wrote it
             "2026-10-25 14:40:00 low RAM: closed 2 orphans, trimmed 40 AI processes, freed 512 MB, free 5.0 -> 5.5 GB",
-            "2026-10-25 14:30:00 low RAM: closed 0 orphans, trimmed 40 AI processes, freed 512 MB, free 5.0 -> 5.5 GB");
-        Assert.Equal(["Freed 3.0 GB in 2 rounds", "Freed 512 MB", "Freed 512 MB"], rows.Select(r => r.Title));
+            "2026-10-25 14:30:00 low RAM: closed 0 orphans, trimmed 40 AI processes, freed 512 MB, free 5.1 -> 5.5 GB");
+        // From before the first round to after the last, not the rounds added up.
+        Assert.Equal(["Free RAM 4.8 → 7.0 GB in 2 rounds", "Free RAM 5.0 → 5.5 GB", "Free RAM 5.1 → 5.5 GB"], rows.Select(r => r.Title));
         Assert.StartsWith("14:45–14:55", rows[0].Detail);
+        Assert.StartsWith("40 AI processes trimmed · 2 leftovers closed", rows[1].Detail);
+        Assert.StartsWith("512 MB moved out of 40 AI processes", rows[2].Detail);
     }
 
     [Fact]
